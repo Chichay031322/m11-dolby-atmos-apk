@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
@@ -37,13 +38,22 @@ class M11AtmosService : Service() {
     private var virtualizer: Virtualizer? = null
     private var bassBoost: BassBoost? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var audioManager: AudioManager? = null
+    private var wasMusicPlaying = false
 
     private val watchdogHandler = Handler(Looper.getMainLooper())
     private val watchdogRunnable = object : Runnable {
         override fun run() {
             if (isRunning) {
-                ensureEffectsActive()
-                watchdogHandler.postDelayed(this, 2000L)
+                val playingNow = audioManager?.isMusicActive == true
+                // Re-hook Session 0 whenever playback starts/resumes or a handle drops
+                if ((playingNow && !wasMusicPlaying) || equalizer == null) {
+                    applyCinemaProfile(forceRebuild = true)
+                } else if (playingNow) {
+                    applyCinemaProfile(forceRebuild = false)
+                }
+                wasMusicPlaying = playingNow
+                watchdogHandler.postDelayed(this, 1500L)
             }
         }
     }
@@ -51,6 +61,7 @@ class M11AtmosService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "M11CinemaDSP::DspWakeLock")
     }
@@ -60,6 +71,7 @@ class M11AtmosService : Service() {
 
         if (intent?.action == ACTION_STOP) {
             isRunning = false
+            wasMusicPlaying = false
             watchdogHandler.removeCallbacks(watchdogRunnable)
             bypassAllSafely()
             if (wakeLock?.isHeld == true) {
@@ -74,31 +86,26 @@ class M11AtmosService : Service() {
             try { wakeLock?.acquire() } catch (_: Exception) {}
         }
         isRunning = true
-        applyCinemaProfile()
+        wasMusicPlaying = audioManager?.isMusicActive == true
+        // Always rebuild handles on explicit user toggle/mode change so Session 0 re-attaches cleanly
+        applyCinemaProfile(forceRebuild = true)
         watchdogHandler.removeCallbacks(watchdogRunnable)
-        watchdogHandler.postDelayed(watchdogRunnable, 2000L)
+        watchdogHandler.postDelayed(watchdogRunnable, 1500L)
         return START_STICKY
     }
 
     private fun bypassAllSafely() {
-        // Keep native C++ handles alive and toggle enabled = false to prevent rapid-toggle crashes
-        try { equalizer?.enabled = false } catch (_: Exception) { releaseAll() }
+        try { equalizer?.enabled = false } catch (_: Exception) {}
         try { virtualizer?.enabled = false } catch (_: Exception) {}
         try { bassBoost?.enabled = false } catch (_: Exception) {}
+        releaseAll()
     }
 
-    private fun ensureEffectsActive() {
-        try {
-            if (equalizer == null || equalizer?.enabled == false) {
-                applyCinemaProfile()
-            }
-        } catch (_: Exception) {
+    private fun applyCinemaProfile(forceRebuild: Boolean) {
+        if (forceRebuild) {
             releaseAll()
-            applyCinemaProfile()
         }
-    }
 
-    private fun applyCinemaProfile() {
         val targetDb = when (currentMode) {
             "Sony360" -> floatArrayOf(2.5f, -3.0f, 0.5f, 3.0f, 3.8f)
             "DTSX" -> floatArrayOf(3.8f, -2.5f, 0.0f, 2.5f, 3.2f)
@@ -117,7 +124,7 @@ class M11AtmosService : Service() {
         var eqSuccess = false
         try {
             if (equalizer == null) {
-                equalizer = Equalizer(0, 0)
+                equalizer = Equalizer(Int.MAX_VALUE, 0)
             }
             val eq = equalizer!!
             if (!eq.enabled) eq.enabled = true
@@ -139,7 +146,7 @@ class M11AtmosService : Service() {
 
         try {
             if (virtualizer == null) {
-                virtualizer = Virtualizer(0, 0)
+                virtualizer = Virtualizer(Int.MAX_VALUE, 0)
             }
             if (virtualizer?.enabled == false) virtualizer?.enabled = true
             if (virtualizer?.strengthSupported == true) {
@@ -153,7 +160,7 @@ class M11AtmosService : Service() {
 
         try {
             if (bassBoost == null) {
-                bassBoost = BassBoost(0, 0)
+                bassBoost = BassBoost(Int.MAX_VALUE, 0)
             }
             if (bassBoost?.enabled == false) bassBoost?.enabled = true
             if (bassBoost?.strengthSupported == true) {
