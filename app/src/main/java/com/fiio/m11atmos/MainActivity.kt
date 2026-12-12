@@ -25,6 +25,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var widthLabel: TextView
     private lateinit var bassLabel: TextView
     private val modeButtons = mutableMapOf<String, Button>()
+    private var lastToggleTime = 0L
+
+    private fun canToggle(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastToggleTime < 450L) return false
+        lastToggleTime = now
+        return true
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,7 +67,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(subHeader)
         root.addView(statusView)
 
-        // Master Spatial Engine Card
         val masterCard = makeCard().apply {
             masterSwitch = Switch(this@MainActivity).apply {
                 text = "360 Spatial Cinema Engine"
@@ -68,6 +75,10 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.WHITE)
                 isChecked = M11AtmosService.isRunning
                 setOnCheckedChangeListener { _, checked ->
+                    if (!canToggle()) {
+                        isChecked = !checked
+                        return@setOnCheckedChangeListener
+                    }
                     if (checked) startCinemaDsp() else stopCinemaDsp()
                 }
             }
@@ -75,7 +86,6 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(masterCard)
 
-        // 4 Cinema & Tube Engine Grid
         val modesTitle = TextView(this).apply {
             text = "DSP ENGINE"
             textSize = 12f
@@ -87,15 +97,14 @@ class MainActivity : AppCompatActivity() {
 
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(makeModeButton("Sony360", "Sony 360 RA\nOut-of-Head Stage", 1000, 750))
-        row1.addView(makeModeButton("DTSX", "DTS:X Ultra\nIMAX Theater", 900, 850))
-        row2.addView(makeModeButton("Tube", "Tube Preamp\nWarm & Liquid", 450, 700))
-        row2.addView(makeModeButton("IMAX", "IMAX Sub-Bass\nTactile Slam", 800, 1000))
+        row1.addView(makeModeButton("Sony360", "Sony 360 RA\nOut-of-Head Stage", 650, 500))
+        row1.addView(makeModeButton("DTSX", "DTS:X Ultra\nIMAX Theater", 700, 550))
+        row2.addView(makeModeButton("Tube", "Tube Preamp\nWarm & Liquid", 350, 450))
+        row2.addView(makeModeButton("IMAX", "IMAX Sub-Bass\nTactile Slam", 600, 750))
         root.addView(row1)
         root.addView(row2)
         highlightSelectedMode()
 
-        // Tube Warmth & Sliders Card
         val tuneCard = makeCard().apply {
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -195,6 +204,7 @@ class MainActivity : AppCompatActivity() {
             }
             layoutParams = lp
             setOnClickListener {
+                if (!canToggle()) return@setOnClickListener
                 M11AtmosService.currentMode = modeKey
                 M11AtmosService.customWidth = defaultWidth
                 M11AtmosService.customBass = defaultBass
@@ -233,7 +243,7 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(this, M11AtmosService::class.java).apply {
             action = M11AtmosService.ACTION_STOP
         }
-        startService(intent)
-        statusView.text = "Status: 360 Cinema DSP Off"
+        ContextCompat.startForegroundService(this, intent)
+        statusView.text = "Status: 360 Cinema DSP Bypassed"
     }
 }
