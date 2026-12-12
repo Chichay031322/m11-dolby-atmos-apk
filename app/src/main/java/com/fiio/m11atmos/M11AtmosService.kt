@@ -56,20 +56,22 @@ class M11AtmosService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForeground(NOTIF_ID, buildNotification())
+
         if (intent?.action == ACTION_STOP) {
             isRunning = false
             watchdogHandler.removeCallbacks(watchdogRunnable)
-            releaseAll()
-            if (wakeLock?.isHeld == true) wakeLock?.release()
-            statusMessage = "360 Cinema DSP Off"
+            bypassAllSafely()
+            if (wakeLock?.isHeld == true) {
+                try { wakeLock?.release() } catch (_: Exception) {}
+            }
+            statusMessage = "360 Cinema DSP Bypassed"
             stopForeground(true)
-            stopSelf()
             return START_NOT_STICKY
         }
 
-        startForeground(NOTIF_ID, buildNotification())
         if (wakeLock?.isHeld == false) {
-            wakeLock?.acquire()
+            try { wakeLock?.acquire() } catch (_: Exception) {}
         }
         isRunning = true
         applyCinemaProfile()
@@ -78,10 +80,16 @@ class M11AtmosService : Service() {
         return START_STICKY
     }
 
+    private fun bypassAllSafely() {
+        // Keep native C++ handles alive and toggle enabled = false to prevent rapid-toggle crashes
+        try { equalizer?.enabled = false } catch (_: Exception) { releaseAll() }
+        try { virtualizer?.enabled = false } catch (_: Exception) {}
+        try { bassBoost?.enabled = false } catch (_: Exception) {}
+    }
+
     private fun ensureEffectsActive() {
         try {
             if (equalizer == null || equalizer?.enabled == false) {
-                releaseAll()
                 applyCinemaProfile()
             }
         } catch (_: Exception) {
@@ -91,15 +99,10 @@ class M11AtmosService : Service() {
     }
 
     private fun applyCinemaProfile() {
-        // Headroom-safe audiophile curves (cuts mud instead of clipping)
         val targetDb = when (currentMode) {
-            // Sony 360 Reality Audio: Clean out-of-head width, zero mud, crisp 3.6kHz & 14kHz air
             "Sony360" -> floatArrayOf(2.5f, -3.0f, 0.5f, 3.0f, 3.8f)
-            // DTS:X Ultra Cinema: Tight sub-bass + wide phase-coherent stage
             "DTSX" -> floatArrayOf(3.8f, -2.5f, 0.0f, 2.5f, 3.2f)
-            // Analog Vacuum Tube Preamp: Smooth lower-mid body, silky rolled-off treble
             "Tube" -> floatArrayOf(2.5f, 2.0f, 1.2f, -0.5f, -2.2f)
-            // IMAX Sub-Bass & Tactile Slam: Deep 60Hz sub-shelf with clean midrange separation
             "IMAX" -> floatArrayOf(5.0f, -1.5f, -0.5f, 2.0f, 2.5f)
             else -> floatArrayOf(2.5f, -3.0f, 0.5f, 3.0f, 3.8f)
         }
@@ -140,7 +143,6 @@ class M11AtmosService : Service() {
             }
             if (virtualizer?.enabled == false) virtualizer?.enabled = true
             if (virtualizer?.strengthSupported == true) {
-                // Cap at 750 to prevent metallic phase artifacts
                 val safeWidth = ((customWidth / 1000f) * 750f).toInt().coerceIn(0, 750).toShort()
                 virtualizer?.setStrength(safeWidth)
             }
@@ -155,7 +157,6 @@ class M11AtmosService : Service() {
             }
             if (bassBoost?.enabled == false) bassBoost?.enabled = true
             if (bassBoost?.strengthSupported == true) {
-                // Cap at 550 to keep sub-bass tight and distortion-free
                 val safeBass = ((customBass / 1000f) * 550f).toInt().coerceIn(0, 550).toShort()
                 bassBoost?.setStrength(safeBass)
             }
@@ -201,7 +202,9 @@ class M11AtmosService : Service() {
     override fun onDestroy() {
         watchdogHandler.removeCallbacks(watchdogRunnable)
         releaseAll()
-        if (wakeLock?.isHeld == true) wakeLock?.release()
+        if (wakeLock?.isHeld == true) {
+            try { wakeLock?.release() } catch (_: Exception) {}
+        }
         isRunning = false
         super.onDestroy()
     }
