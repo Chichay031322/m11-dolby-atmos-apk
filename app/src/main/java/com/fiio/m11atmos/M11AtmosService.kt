@@ -76,7 +76,7 @@ class M11AtmosService : Service() {
                 watchdogHandler.removeCallbacks(watchdogRunnable)
                 bypassAllSafely()
                 if (wakeLock?.isHeld == true) {
-                    try { wakeLock?.release() } catch (_: Exception) {}
+                    try { wakeLock?.release() } catch (_: Throwable) {}
                 }
                 statusMessage = "360 Cinema DSP Bypassed"
                 stopForeground(true)
@@ -85,7 +85,6 @@ class M11AtmosService : Service() {
 
             ACTION_SLIDER -> {
                 if (isRunning) {
-                    // Live slider adjustment: update strength in-place without destroying effects
                     applyCinemaProfile(forceRebuild = false)
                 }
                 return START_STICKY
@@ -93,11 +92,10 @@ class M11AtmosService : Service() {
 
             else -> {
                 if (wakeLock?.isHeld == false) {
-                    try { wakeLock?.acquire() } catch (_: Exception) {}
+                    try { wakeLock?.acquire() } catch (_: Throwable) {}
                 }
                 isRunning = true
                 wasMusicPlaying = audioManager?.isMusicActive == true
-                // Explicit ON / Mode switch: rebuild handles cleanly on Session 0
                 applyCinemaProfile(forceRebuild = true)
                 watchdogHandler.removeCallbacks(watchdogRunnable)
                 watchdogHandler.postDelayed(watchdogRunnable, 1500L)
@@ -107,9 +105,9 @@ class M11AtmosService : Service() {
     }
 
     private fun bypassAllSafely() {
-        try { equalizer?.enabled = false } catch (_: Exception) {}
-        try { virtualizer?.enabled = false } catch (_: Exception) {}
-        try { bassBoost?.enabled = false } catch (_: Exception) {}
+        try { equalizer?.enabled = false } catch (_: Throwable) {}
+        try { virtualizer?.enabled = false } catch (_: Throwable) {}
+        try { bassBoost?.enabled = false } catch (_: Throwable) {}
         releaseAll()
     }
 
@@ -135,7 +133,7 @@ class M11AtmosService : Service() {
 
         var eqSuccess = false
         try {
-            val eq = equalizer ?: Equalizer(Int.MAX_VALUE, 0).also { equalizer = it }
+            val eq = equalizer ?: Equalizer(0, 0).also { equalizer = it }
             if (!eq.enabled) eq.enabled = true
             val numBands = eq.numberOfBands.toInt()
             val range = eq.bandLevelRange
@@ -148,32 +146,32 @@ class M11AtmosService : Service() {
                 eq.setBandLevel(i.toShort(), mb)
             }
             eqSuccess = true
-        } catch (_: Exception) {
-            try { equalizer?.release() } catch (_: Exception) {}
+        } catch (_: Throwable) {
+            try { equalizer?.release() } catch (_: Throwable) {}
             equalizer = null
         }
 
         try {
-            val virt = virtualizer ?: Virtualizer(Int.MAX_VALUE, 0).also { virtualizer = it }
+            val virt = virtualizer ?: Virtualizer(0, 0).also { virtualizer = it }
             if (!virt.enabled) virt.enabled = true
             if (virt.strengthSupported) {
                 val safeWidth = ((customWidth / 1000f) * 750f).toInt().coerceIn(0, 750).toShort()
                 virt.setStrength(safeWidth)
             }
-        } catch (_: Exception) {
-            try { virtualizer?.release() } catch (_: Exception) {}
+        } catch (_: Throwable) {
+            try { virtualizer?.release() } catch (_: Throwable) {}
             virtualizer = null
         }
 
         try {
-            val bass = bassBoost ?: BassBoost(Int.MAX_VALUE, 0).also { bassBoost = it }
+            val bass = bassBoost ?: BassBoost(0, 0).also { bassBoost = it }
             if (!bass.enabled) bass.enabled = true
             if (bass.strengthSupported) {
                 val safeBass = ((customBass / 1000f) * 550f).toInt().coerceIn(0, 550).toShort()
                 bass.setStrength(safeBass)
             }
-        } catch (_: Exception) {
-            try { bassBoost?.release() } catch (_: Exception) {}
+        } catch (_: Throwable) {
+            try { bassBoost?.release() } catch (_: Throwable) {}
             bassBoost = null
         }
 
@@ -193,9 +191,9 @@ class M11AtmosService : Service() {
     }
 
     private fun releaseAll() {
-        try { equalizer?.release() } catch (_: Exception) {}
-        try { virtualizer?.release() } catch (_: Exception) {}
-        try { bassBoost?.release() } catch (_: Exception) {}
+        try { equalizer?.release() } catch (_: Throwable) {}
+        try { virtualizer?.release() } catch (_: Throwable) {}
+        try { bassBoost?.release() } catch (_: Throwable) {}
         equalizer = null
         virtualizer = null
         bassBoost = null
@@ -215,7 +213,7 @@ class M11AtmosService : Service() {
         watchdogHandler.removeCallbacks(watchdogRunnable)
         releaseAll()
         if (wakeLock?.isHeld == true) {
-            try { wakeLock?.release() } catch (_: Exception) {}
+            try { wakeLock?.release() } catch (_: Throwable) {}
         }
         isRunning = false
         super.onDestroy()
@@ -230,7 +228,7 @@ class M11AtmosService : Service() {
                 "M11 360 Cinema DSP Service",
                 NotificationManager.IMPORTANCE_LOW
             )
-            getSystemService(NotificationManager.class).createNotificationChannel(ch)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         }
     }
 
