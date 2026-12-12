@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -24,8 +26,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bassSlider: SeekBar
     private lateinit var widthLabel: TextView
     private lateinit var bassLabel: TextView
+
     private val modeButtons = mutableMapOf<String, Button>()
     private var lastToggleTime = 0L
+    private val sliderHandler = Handler(Looper.getMainLooper())
+    private val sliderRunnable = Runnable {
+        if (masterSwitch.isChecked) {
+            val intent = Intent(this, M11AtmosService::class.java).apply {
+                action = M11AtmosService.ACTION_SLIDER
+            }
+            ContextCompat.startForegroundService(this, intent)
+        }
+    }
 
     private fun canToggle(): Boolean {
         val now = System.currentTimeMillis()
@@ -34,12 +46,18 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun scheduleSliderUpdate() {
+        sliderHandler.removeCallbacks(sliderRunnable)
+        sliderHandler.postDelayed(sliderRunnable, 250L)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#0B0F17"))
         }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(42, 42, 42, 60)
@@ -51,18 +69,21 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
         }
+
         val subHeader = TextView(this).apply {
             text = "Sony 360 • DTS:X Ultra • Tube Preamp • FiiO M11"
             textSize = 13f
             setTextColor(Color.parseColor("#7CA8FF"))
             setPadding(0, 4, 0, 20)
         }
+
         statusView = TextView(this).apply {
             text = "Status: ${M11AtmosService.statusMessage}"
             textSize = 13f
             setTextColor(Color.parseColor("#5CE1E6"))
             setPadding(0, 0, 0, 24)
         }
+
         root.addView(header)
         root.addView(subHeader)
         root.addView(statusView)
@@ -97,10 +118,12 @@ class MainActivity : AppCompatActivity() {
 
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
         row1.addView(makeModeButton("Sony360", "Sony 360 RA\nOut-of-Head Stage", 650, 500))
         row1.addView(makeModeButton("DTSX", "DTS:X Ultra\nIMAX Theater", 700, 550))
         row2.addView(makeModeButton("Tube", "Tube Preamp\nWarm & Liquid", 350, 450))
         row2.addView(makeModeButton("IMAX", "IMAX Sub-Bass\nTactile Slam", 600, 750))
+
         root.addView(row1)
         root.addView(row2)
         highlightSelectedMode()
@@ -137,10 +160,15 @@ class MainActivity : AppCompatActivity() {
                     override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                         M11AtmosService.customWidth = p
                         widthLabel.text = "360 Spherical Stage Width: ${p / 10}%"
-                        if (fromUser && masterSwitch.isChecked) startCinemaDsp()
+                        if (fromUser && masterSwitch.isChecked) scheduleSliderUpdate()
                     }
                     override fun onStartTrackingTouch(sb: SeekBar?) {}
-                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {
+                        if (masterSwitch.isChecked) {
+                            sliderHandler.removeCallbacks(sliderRunnable)
+                            sliderRunnable.run()
+                        }
+                    }
                 })
             }
             addView(widthLabel)
@@ -158,10 +186,15 @@ class MainActivity : AppCompatActivity() {
                     override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                         M11AtmosService.customBass = p
                         bassLabel.text = "Sub-Bass Cinema Slam: ${p / 10}%"
-                        if (fromUser && masterSwitch.isChecked) startCinemaDsp()
+                        if (fromUser && masterSwitch.isChecked) scheduleSliderUpdate()
                     }
                     override fun onStartTrackingTouch(sb: SeekBar?) {}
-                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {
+                        if (masterSwitch.isChecked) {
+                            sliderHandler.removeCallbacks(sliderRunnable)
+                            sliderRunnable.run()
+                        }
+                    }
                 })
             }
             addView(bassLabel)
@@ -179,6 +212,11 @@ class MainActivity : AppCompatActivity() {
 
         scroll.addView(root)
         setContentView(scroll)
+    }
+
+    override fun onDestroy() {
+        sliderHandler.removeCallbacks(sliderRunnable)
+        super.onDestroy()
     }
 
     private fun makeCard(): LinearLayout {
@@ -230,6 +268,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCinemaDsp() {
+        sliderHandler.removeCallbacks(sliderRunnable)
         val intent = Intent(this, M11AtmosService::class.java).apply {
             action = M11AtmosService.ACTION_UPDATE
         }
@@ -240,6 +279,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopCinemaDsp() {
+        sliderHandler.removeCallbacks(sliderRunnable)
         val intent = Intent(this, M11AtmosService::class.java).apply {
             action = M11AtmosService.ACTION_STOP
         }
