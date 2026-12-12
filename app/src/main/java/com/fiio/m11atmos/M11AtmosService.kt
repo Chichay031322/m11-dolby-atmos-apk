@@ -8,9 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.media.audiofx.BassBoost
-import android.media.audiofx.EnvironmentalReverb
 import android.media.audiofx.Equalizer
-import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.os.Build
 import android.os.Handler
@@ -31,15 +29,13 @@ class M11AtmosService : Service() {
         var statusMessage = "Inactive"
         var currentMode = "Sony360" // Sony360, DTSX, Tube, IMAX
         var tubeWarmthOn = true
-        var customWidth = 1000 // 0..1000
-        var customBass = 800   // 0..1000
+        var customWidth = 650 // 0..1000
+        var customBass = 500  // 0..1000
     }
 
     private var equalizer: Equalizer? = null
     private var virtualizer: Virtualizer? = null
     private var bassBoost: BassBoost? = null
-    private var presetReverb: PresetReverb? = null
-    private var envReverb: EnvironmentalReverb? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     private val watchdogHandler = Handler(Looper.getMainLooper())
@@ -47,7 +43,7 @@ class M11AtmosService : Service() {
         override fun run() {
             if (isRunning) {
                 ensureEffectsActive()
-                watchdogHandler.postDelayed(this, 1500L)
+                watchdogHandler.postDelayed(this, 2000L)
             }
         }
     }
@@ -78,13 +74,13 @@ class M11AtmosService : Service() {
         isRunning = true
         applyCinemaProfile()
         watchdogHandler.removeCallbacks(watchdogRunnable)
-        watchdogHandler.postDelayed(watchdogRunnable, 1500L)
+        watchdogHandler.postDelayed(watchdogRunnable, 2000L)
         return START_STICKY
     }
 
     private fun ensureEffectsActive() {
         try {
-            if (equalizer == null || equalizer?.enabled == false || virtualizer == null || virtualizer?.enabled == false) {
+            if (equalizer == null || equalizer?.enabled == false) {
                 releaseAll()
                 applyCinemaProfile()
             }
@@ -95,99 +91,84 @@ class M11AtmosService : Service() {
     }
 
     private fun applyCinemaProfile() {
-        // 5-Band Hardware-Modeled Cinema & Spatial Curves (in dB)
+        // Headroom-safe audiophile curves (cuts mud instead of clipping)
         val targetDb = when (currentMode) {
-            // Sony 360 Reality Audio: Out-of-head spherical separation + 3.6kHz vocal focus + 14kHz air
-            "Sony360" -> floatArrayOf(5.5f, -2.2f, 1.5f, 4.8f, 6.2f)
-            // DTS:X Ultra Cinema: Wide Haas soundstage + deep theater rumble + crisp height imaging
-            "DTSX" -> floatArrayOf(7.0f, -1.5f, 0.5f, 4.0f, 5.5f)
-            // Analog Vacuum Tube Preamp: Lush 2nd-order harmonic warmth, liquid mids, silky treble
-            "Tube" -> floatArrayOf(5.0f, 3.8f, 2.2f, 0.5f, -1.5f)
-            // IMAX Sub-Bass & Tactile Slam: Maximum low-end rumble without vocal mud
-            "IMAX" -> floatArrayOf(8.5f, 3.5f, -1.0f, 3.0f, 4.5f)
-            else -> floatArrayOf(5.5f, -2.2f, 1.5f, 4.8f, 6.2f)
+            // Sony 360 Reality Audio: Clean out-of-head width, zero mud, crisp 3.6kHz & 14kHz air
+            "Sony360" -> floatArrayOf(2.5f, -3.0f, 0.5f, 3.0f, 3.8f)
+            // DTS:X Ultra Cinema: Tight sub-bass + wide phase-coherent stage
+            "DTSX" -> floatArrayOf(3.8f, -2.5f, 0.0f, 2.5f, 3.2f)
+            // Analog Vacuum Tube Preamp: Smooth lower-mid body, silky rolled-off treble
+            "Tube" -> floatArrayOf(2.5f, 2.0f, 1.2f, -0.5f, -2.2f)
+            // IMAX Sub-Bass & Tactile Slam: Deep 60Hz sub-shelf with clean midrange separation
+            "IMAX" -> floatArrayOf(5.0f, -1.5f, -0.5f, 2.0f, 2.5f)
+            else -> floatArrayOf(2.5f, -3.0f, 0.5f, 3.0f, 3.8f)
         }
 
         if (tubeWarmthOn && currentMode != "Tube") {
-            targetDb[0] += 1.2f
-            targetDb[1] += 2.2f
-            targetDb[2] += 1.0f
-            targetDb[4] -= 0.5f
+            targetDb[0] += 0.8f
+            targetDb[1] += 1.2f
+            targetDb[2] += 0.5f
+            targetDb[4] -= 0.8f
         }
 
+        var eqSuccess = false
         try {
             if (equalizer == null) {
-                equalizer = Equalizer(Int.MAX_VALUE, 0)
+                equalizer = Equalizer(0, 0)
             }
             val eq = equalizer!!
-            eq.enabled = true
+            if (!eq.enabled) eq.enabled = true
             val numBands = eq.numberOfBands.toInt()
-            val minMb = eq.bandLevelRange[0].toInt()
-            val maxMb = eq.bandLevelRange[1].toInt()
+            val range = eq.bandLevelRange
+            val minMb = range[0].toInt()
+            val maxMb = range[1].toInt()
 
             for (i in 0 until numBands) {
                 val db = targetDb[i.coerceAtMost(targetDb.size - 1)]
                 val mb = (db * 100f).toInt().coerceIn(minMb, maxMb).toShort()
                 eq.setBandLevel(i.toShort(), mb)
             }
-            statusMessage = "${displayName(currentMode)} Locked Active"
-        } catch (e: Exception) {
-            statusMessage = "EQ Error: ${e.message}"
+            eqSuccess = true
+        } catch (_: Exception) {
+            try { equalizer?.release() } catch (_: Exception) {}
+            equalizer = null
         }
 
         try {
             if (virtualizer == null) {
-                virtualizer = Virtualizer(Int.MAX_VALUE, 0)
+                virtualizer = Virtualizer(0, 0)
             }
-            virtualizer?.enabled = true
+            if (virtualizer?.enabled == false) virtualizer?.enabled = true
             if (virtualizer?.strengthSupported == true) {
-                virtualizer?.setStrength(customWidth.coerceIn(0, 1000).toShort())
+                // Cap at 750 to prevent metallic phase artifacts
+                val safeWidth = ((customWidth / 1000f) * 750f).toInt().coerceIn(0, 750).toShort()
+                virtualizer?.setStrength(safeWidth)
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            try { virtualizer?.release() } catch (_: Exception) {}
+            virtualizer = null
+        }
 
         try {
             if (bassBoost == null) {
-                bassBoost = BassBoost(Int.MAX_VALUE, 0)
+                bassBoost = BassBoost(0, 0)
             }
-            bassBoost?.enabled = true
+            if (bassBoost?.enabled == false) bassBoost?.enabled = true
             if (bassBoost?.strengthSupported == true) {
-                bassBoost?.setStrength(customBass.coerceIn(0, 1000).toShort())
+                // Cap at 550 to keep sub-bass tight and distortion-free
+                val safeBass = ((customBass / 1000f) * 550f).toInt().coerceIn(0, 550).toShort()
+                bassBoost?.setStrength(safeBass)
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            try { bassBoost?.release() } catch (_: Exception) {}
+            bassBoost = null
+        }
 
-        // Spatial Hall Reflections (Cleaner than raw metallic reverb)
-        try {
-            if (presetReverb == null) {
-                presetReverb = PresetReverb(Int.MAX_VALUE, 0)
-            }
-            val enableHall = customWidth > 250 && currentMode != "Tube"
-            presetReverb?.preset = when (currentMode) {
-                "Sony360" -> PresetReverb.PRESET_LARGEHALL
-                "DTSX" -> PresetReverb.PRESET_PLATE
-                "IMAX" -> PresetReverb.PRESET_LARGEROOM
-                else -> PresetReverb.PRESET_NONE
-            }
-            presetReverb?.enabled = enableHall
-        } catch (_: Exception) {}
-
-        try {
-            if (envReverb == null) {
-                envReverb = EnvironmentalReverb(Int.MAX_VALUE, 0)
-            }
-            envReverb?.apply {
-                roomLevel = if (currentMode == "Sony360") (-1200).toShort() else (-1600).toShort()
-                roomHFLevel = (-400).toShort()
-                decayTime = if (currentMode == "Sony360") 260 else 190
-                decayHFRatio = 680.toShort()
-                reflectionsLevel = (-750).toShort()
-                reflectionsDelay = 20
-                reverbLevel = (-1500).toShort()
-                reverbDelay = 32
-                diffusion = 850.toShort()
-                density = 900.toShort()
-                enabled = customWidth > 400 && (currentMode == "Sony360" || currentMode == "DTSX")
-            }
-        } catch (_: Exception) {}
+        statusMessage = if (eqSuccess) {
+            "${displayName(currentMode)} (Clean DSP) Active"
+        } else {
+            "Start playing music first, then tap Switch"
+        }
     }
 
     private fun displayName(mode: String): String = when (mode) {
@@ -202,13 +183,9 @@ class M11AtmosService : Service() {
         try { equalizer?.release() } catch (_: Exception) {}
         try { virtualizer?.release() } catch (_: Exception) {}
         try { bassBoost?.release() } catch (_: Exception) {}
-        try { presetReverb?.release() } catch (_: Exception) {}
-        try { envReverb?.release() } catch (_: Exception) {}
         equalizer = null
         virtualizer = null
         bassBoost = null
-        presetReverb = null
-        envReverb = null
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -248,8 +225,8 @@ class M11AtmosService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("${displayName(currentMode)} • Locked")
-            .setContentText("Self-Healing 3D Spatial Engine active on FiiO M11")
+            .setContentTitle("${displayName(currentMode)} • Clean DSP")
+            .setContentText("Bit-safe 360 Spatial Engine active on FiiO M11")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(openIntent)
             .setOngoing(true)
