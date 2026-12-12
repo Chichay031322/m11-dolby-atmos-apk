@@ -38,13 +38,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         val header = TextView(this).apply {
-            text = "Dolby Atmos"
-            textSize = 26f
+            text = "360 Cinema & Tube DSP"
+            textSize = 25f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
         }
         val subHeader = TextView(this).apply {
-            text = "Samsung One UI Spatial Engine • FiiO M11 Edition"
+            text = "Sony 360 • DTS:X Ultra • Tube Preamp • FiiO M11"
             textSize = 13f
             setTextColor(Color.parseColor("#7CA8FF"))
             setPadding(0, 4, 0, 20)
@@ -59,25 +59,25 @@ class MainActivity : AppCompatActivity() {
         root.addView(subHeader)
         root.addView(statusView)
 
-        // Master Dolby Atmos Pill Card
+        // Master Spatial Engine Card
         val masterCard = makeCard().apply {
             masterSwitch = Switch(this@MainActivity).apply {
-                text = "Dolby Atmos Surround"
+                text = "360 Spatial Cinema Engine"
                 textSize = 17f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
                 isChecked = M11AtmosService.isRunning
                 setOnCheckedChangeListener { _, checked ->
-                    if (checked) startAtmos() else stopAtmos()
+                    if (checked) startCinemaDsp() else stopCinemaDsp()
                 }
             }
             addView(masterSwitch)
         }
         root.addView(masterCard)
 
-        // Samsung 4 Mode Grid (Auto, Movie, Music, Voice)
+        // 4 Cinema & Tube Engine Grid
         val modesTitle = TextView(this).apply {
-            text = "SOUND MODE"
+            text = "DSP ENGINE"
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#8B9BB4"))
@@ -87,10 +87,10 @@ class MainActivity : AppCompatActivity() {
 
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(makeModeButton("Auto", "Balanced 3D", 650, 500))
-        row1.addView(makeModeButton("Movie", "IMAX Cinema", 1000, 800))
-        row2.addView(makeModeButton("Music", "Rich & Wide", 750, 650))
-        row2.addView(makeModeButton("Voice", "Clear Speech", 300, 150))
+        row1.addView(makeModeButton("Sony360", "Sony 360 RA\nOut-of-Head Stage", 1000, 750))
+        row1.addView(makeModeButton("DTSX", "DTS:X Ultra\nIMAX Theater", 900, 850))
+        row2.addView(makeModeButton("Tube", "Tube Preamp\nWarm & Liquid", 450, 700))
+        row2.addView(makeModeButton("IMAX", "IMAX Sub-Bass\nTactile Slam", 800, 1000))
         root.addView(row1)
         root.addView(row2)
         highlightSelectedMode()
@@ -104,20 +104,20 @@ class MainActivity : AppCompatActivity() {
             layoutParams = lp
 
             tubeSwitch = Switch(this@MainActivity).apply {
-                text = "Vacuum Tube Harmonic Warmth"
+                text = "2nd-Order Tube Harmonic Warmth"
                 textSize = 15f
                 setTextColor(Color.WHITE)
                 isChecked = M11AtmosService.tubeWarmthOn
                 setPadding(0, 0, 0, 24)
                 setOnCheckedChangeListener { _, checked ->
                     M11AtmosService.tubeWarmthOn = checked
-                    if (masterSwitch.isChecked) startAtmos()
+                    if (masterSwitch.isChecked) startCinemaDsp()
                 }
             }
             addView(tubeSwitch)
 
             widthLabel = TextView(this@MainActivity).apply {
-                text = "3D Surround Width: ${M11AtmosService.customWidth / 10}%"
+                text = "360 Spherical Stage Width: ${M11AtmosService.customWidth / 10}%"
                 setTextColor(Color.parseColor("#D6E0F0"))
             }
             widthSlider = SeekBar(this@MainActivity).apply {
@@ -127,8 +127,8 @@ class MainActivity : AppCompatActivity() {
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                         M11AtmosService.customWidth = p
-                        widthLabel.text = "3D Surround Width: ${p / 10}%"
-                        if (fromUser && masterSwitch.isChecked) startAtmos()
+                        widthLabel.text = "360 Spherical Stage Width: ${p / 10}%"
+                        if (fromUser && masterSwitch.isChecked) startCinemaDsp()
                     }
                     override fun onStartTrackingTouch(sb: SeekBar?) {}
                     override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -149,7 +149,7 @@ class MainActivity : AppCompatActivity() {
                     override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                         M11AtmosService.customBass = p
                         bassLabel.text = "Sub-Bass Cinema Slam: ${p / 10}%"
-                        if (fromUser && masterSwitch.isChecked) startAtmos()
+                        if (fromUser && masterSwitch.isChecked) startCinemaDsp()
                     }
                     override fun onStartTrackingTouch(sb: SeekBar?) {}
                     override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -161,7 +161,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(tuneCard)
 
         val tip = TextView(this).apply {
-            text = "M11 Tip: Turn OFF 'All to DSD' in FiiO Music so Android's global audio mixer routes through Dolby Atmos."
+            text = "M11 Tip: Set Battery Optimization to 'Don't optimize' and lock this app in Recents so Android 7.0 never pauses the WakeLock."
             textSize = 12f
             setTextColor(Color.parseColor("#7D8CA3"))
             setPadding(8, 24, 8, 0)
@@ -183,9 +183,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeModeButton(mode: String, sub: String, defaultWidth: Int, defaultBass: Int): Button {
+    private fun makeModeButton(modeKey: String, labelText: String, defaultWidth: Int, defaultBass: Int): Button {
         val btn = Button(this).apply {
-            text = "$mode\n$sub"
+            text = labelText
             textSize = 13f
             isAllCaps = false
             gravity = Gravity.CENTER
@@ -195,16 +195,16 @@ class MainActivity : AppCompatActivity() {
             }
             layoutParams = lp
             setOnClickListener {
-                M11AtmosService.currentMode = mode
+                M11AtmosService.currentMode = modeKey
                 M11AtmosService.customWidth = defaultWidth
                 M11AtmosService.customBass = defaultBass
                 widthSlider.progress = defaultWidth
                 bassSlider.progress = defaultBass
                 highlightSelectedMode()
-                if (!masterSwitch.isChecked) masterSwitch.isChecked = true else startAtmos()
+                if (!masterSwitch.isChecked) masterSwitch.isChecked = true else startCinemaDsp()
             }
         }
-        modeButtons[mode] = btn
+        modeButtons[modeKey] = btn
         return btn
     }
 
@@ -219,7 +219,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startAtmos() {
+    private fun startCinemaDsp() {
         val intent = Intent(this, M11AtmosService::class.java).apply {
             action = M11AtmosService.ACTION_UPDATE
         }
@@ -229,11 +229,11 @@ class MainActivity : AppCompatActivity() {
         }, 250)
     }
 
-    private fun stopAtmos() {
+    private fun stopCinemaDsp() {
         val intent = Intent(this, M11AtmosService::class.java).apply {
             action = M11AtmosService.ACTION_STOP
         }
         startService(intent)
-        statusView.text = "Status: Dolby Atmos Off"
+        statusView.text = "Status: 360 Cinema DSP Off"
     }
 }
