@@ -8,11 +8,11 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.fiio.m11atmos"
+        applicationId = "com.fiio.m11atmos.v2"
         minSdk = 24
         targetSdk = 33
-        versionCode = 1
-        versionName = "1.0-M11-SamsungAtmos"
+        versionCode = 2
+        versionName = "2.0-M11-360Cinema"
     }
 
     buildTypes {
@@ -20,10 +20,12 @@ android {
             isMinifyEnabled = false
         }
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
     kotlinOptions {
         jvmTarget = "17"
     }
