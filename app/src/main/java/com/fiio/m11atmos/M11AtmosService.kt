@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 
 class M11AtmosService : Service() {
@@ -32,6 +33,7 @@ class M11AtmosService : Service() {
         var tubeWarmthOn = true
         var customWidth = 650
         var customBass = 500
+        var balanceProgress = 50
     }
 
     private var equalizer: Equalizer? = null
@@ -59,12 +61,33 @@ class M11AtmosService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIF_ID, buildNotification())
 
+        intent?.let {
+            if (it.hasExtra("MODE")) {
+                currentMode = it.getStringExtra("MODE") ?: currentMode
+            }
+            if (it.hasExtra("TUBE_WARMTH")) {
+                tubeWarmthOn = it.getBooleanExtra("TUBE_WARMTH", tubeWarmthOn)
+            }
+            if (it.hasExtra("VIRT")) {
+                customWidth = it.getIntExtra("VIRT", 65) * 10
+            }
+            if (it.hasExtra("BASS")) {
+                customBass = it.getIntExtra("BASS", 50) * 10
+            }
+            if (it.hasExtra("BALANCE")) {
+                balanceProgress = it.getIntExtra("BALANCE", balanceProgress).coerceIn(0, 100)
+            }
+        }
+
         if (intent?.action == ACTION_STOP) {
             isRunning = false
             keepAliveHandler.removeCallbacks(keepAliveRunnable)
             releaseAll()
             if (wakeLock?.isHeld == true) {
-                try { wakeLock?.release() } catch (_: Throwable) {}
+                try {
+                    wakeLock?.release()
+                } catch (_: Throwable) {
+                }
             }
             statusMessage = "360 Cinema DSP Bypassed"
             stopForeground(true)
@@ -72,8 +95,12 @@ class M11AtmosService : Service() {
         }
 
         if (wakeLock?.isHeld == false) {
-            try { wakeLock?.acquire() } catch (_: Throwable) {}
+            try {
+                wakeLock?.acquire()
+            } catch (_: Throwable) {
+            }
         }
+
         isRunning = true
         applyDspValues()
         keepAliveHandler.removeCallbacks(keepAliveRunnable)
@@ -110,7 +137,10 @@ class M11AtmosService : Service() {
                 eq.setBandLevel(i.toShort(), mb)
             }
         } catch (_: Throwable) {
-            try { equalizer?.release() } catch (_: Throwable) {}
+            try {
+                equalizer?.release()
+            } catch (_: Throwable) {
+            }
             equalizer = null
         }
 
@@ -123,7 +153,10 @@ class M11AtmosService : Service() {
                 virt.setStrength(w)
             }
         } catch (_: Throwable) {
-            try { virtualizer?.release() } catch (_: Throwable) {}
+            try {
+                virtualizer?.release()
+            } catch (_: Throwable) {
+            }
             virtualizer = null
         }
 
@@ -136,8 +169,17 @@ class M11AtmosService : Service() {
                 bass.setStrength(b)
             }
         } catch (_: Throwable) {
-            try { bassBoost?.release() } catch (_: Throwable) {}
+            try {
+                bassBoost?.release()
+            } catch (_: Throwable) {
+            }
             bassBoost = null
+        }
+
+        val balanceOffset = (balanceProgress - 50) / 50.0f
+        try {
+            Settings.System.putFloat(contentResolver, "master_balance", balanceOffset)
+        } catch (_: Throwable) {
         }
 
         statusMessage = "${displayName(currentMode)} Active"
@@ -152,12 +194,30 @@ class M11AtmosService : Service() {
     }
 
     private fun releaseAll() {
-        try { equalizer?.enabled = false } catch (_: Throwable) {}
-        try { virtualizer?.enabled = false } catch (_: Throwable) {}
-        try { bassBoost?.enabled = false } catch (_: Throwable) {}
-        try { equalizer?.release() } catch (_: Throwable) {}
-        try { virtualizer?.release() } catch (_: Throwable) {}
-        try { bassBoost?.release() } catch (_: Throwable) {}
+        try {
+            equalizer?.enabled = false
+        } catch (_: Throwable) {
+        }
+        try {
+            virtualizer?.enabled = false
+        } catch (_: Throwable) {
+        }
+        try {
+            bassBoost?.enabled = false
+        } catch (_: Throwable) {
+        }
+        try {
+            equalizer?.release()
+        } catch (_: Throwable) {
+        }
+        try {
+            virtualizer?.release()
+        } catch (_: Throwable) {
+        }
+        try {
+            bassBoost?.release()
+        } catch (_: Throwable) {
+        }
         equalizer = null
         virtualizer = null
         bassBoost = null
@@ -167,7 +227,10 @@ class M11AtmosService : Service() {
         keepAliveHandler.removeCallbacks(keepAliveRunnable)
         releaseAll()
         if (wakeLock?.isHeld == true) {
-            try { wakeLock?.release() } catch (_: Throwable) {}
+            try {
+                wakeLock?.release()
+            } catch (_: Throwable) {
+            }
         }
         isRunning = false
         super.onDestroy()
@@ -188,7 +251,9 @@ class M11AtmosService : Service() {
 
     private fun buildNotification(): Notification {
         val openIntent = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
