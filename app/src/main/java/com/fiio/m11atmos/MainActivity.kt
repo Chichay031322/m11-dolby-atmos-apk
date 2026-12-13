@@ -24,18 +24,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tubeSwitch: Switch
     private lateinit var widthSlider: SeekBar
     private lateinit var bassSlider: SeekBar
+    private lateinit var balanceSlider: SeekBar
     private lateinit var widthLabel: TextView
     private lateinit var bassLabel: TextView
+    private lateinit var balanceLabel: TextView
 
     private val modeButtons = mutableMapOf<String, Button>()
     private var lastToggleTime = 0L
     private val sliderHandler = Handler(Looper.getMainLooper())
     private val sliderRunnable = Runnable {
         if (masterSwitch.isChecked) {
-            val intent = Intent(this, M11AtmosService::class.java).apply {
-                action = M11AtmosService.ACTION_SLIDER
-            }
-            ContextCompat.startForegroundService(this, intent)
+            sendServiceIntent(M11AtmosService.ACTION_SLIDER)
         }
     }
 
@@ -49,6 +48,12 @@ class MainActivity : AppCompatActivity() {
     private fun scheduleSliderUpdate() {
         sliderHandler.removeCallbacks(sliderRunnable)
         sliderHandler.postDelayed(sliderRunnable, 250L)
+    }
+
+    private fun formatBalanceText(progress: Int): String = when {
+        progress == 50 -> "L / R Channel Balance: Center (0)"
+        progress < 50 -> "L / R Channel Balance: Left ${50 - progress}%"
+        else -> "L / R Channel Balance: Right ${progress - 50}%"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -118,12 +123,10 @@ class MainActivity : AppCompatActivity() {
 
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-
         row1.addView(makeModeButton("Sony360", "Sony 360 RA\nOut-of-Head Stage", 650, 500))
         row1.addView(makeModeButton("DTSX", "DTS:X Ultra\nIMAX Theater", 700, 550))
         row2.addView(makeModeButton("Tube", "Tube Preamp\nWarm & Liquid", 350, 450))
         row2.addView(makeModeButton("IMAX", "IMAX Sub-Bass\nTactile Slam", 600, 750))
-
         root.addView(row1)
         root.addView(row2)
         highlightSelectedMode()
@@ -162,6 +165,7 @@ class MainActivity : AppCompatActivity() {
                         widthLabel.text = "360 Spherical Stage Width: ${p / 10}%"
                         if (fromUser && masterSwitch.isChecked) scheduleSliderUpdate()
                     }
+
                     override fun onStartTrackingTouch(sb: SeekBar?) {}
                     override fun onStopTrackingTouch(sb: SeekBar?) {
                         if (masterSwitch.isChecked) {
@@ -181,13 +185,14 @@ class MainActivity : AppCompatActivity() {
             bassSlider = SeekBar(this@MainActivity).apply {
                 max = 1000
                 progress = M11AtmosService.customBass
-                setPadding(0, 8, 0, 8)
+                setPadding(0, 8, 0, 24)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                         M11AtmosService.customBass = p
                         bassLabel.text = "Sub-Bass Cinema Slam: ${p / 10}%"
                         if (fromUser && masterSwitch.isChecked) scheduleSliderUpdate()
                     }
+
                     override fun onStartTrackingTouch(sb: SeekBar?) {}
                     override fun onStopTrackingTouch(sb: SeekBar?) {
                         if (masterSwitch.isChecked) {
@@ -199,6 +204,33 @@ class MainActivity : AppCompatActivity() {
             }
             addView(bassLabel)
             addView(bassSlider)
+
+            balanceLabel = TextView(this@MainActivity).apply {
+                text = formatBalanceText(M11AtmosService.balanceProgress)
+                setTextColor(Color.parseColor("#D6E0F0"))
+            }
+            balanceSlider = SeekBar(this@MainActivity).apply {
+                max = 100
+                progress = M11AtmosService.balanceProgress
+                setPadding(0, 8, 0, 8)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        M11AtmosService.balanceProgress = p
+                        balanceLabel.text = formatBalanceText(p)
+                        if (fromUser && masterSwitch.isChecked) scheduleSliderUpdate()
+                    }
+
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {
+                        if (masterSwitch.isChecked) {
+                            sliderHandler.removeCallbacks(sliderRunnable)
+                            sliderRunnable.run()
+                        }
+                    }
+                })
+            }
+            addView(balanceLabel)
+            addView(balanceSlider)
         }
         root.addView(tuneCard)
 
@@ -230,7 +262,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeModeButton(modeKey: String, labelText: String, defaultWidth: Int, defaultBass: Int): Button {
+    private fun makeModeButton(
+        modeKey: String,
+        labelText: String,
+        defaultWidth: Int,
+        defaultBass: Int
+    ): Button {
         val btn = Button(this).apply {
             text = labelText
             textSize = 13f
@@ -267,12 +304,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startCinemaDsp() {
-        sliderHandler.removeCallbacks(sliderRunnable)
+    private fun sendServiceIntent(intentAction: String) {
         val intent = Intent(this, M11AtmosService::class.java).apply {
-            action = M11AtmosService.ACTION_UPDATE
+            action = intentAction
+            putExtra("MODE", M11AtmosService.currentMode)
+            putExtra("TUBE_WARMTH", M11AtmosService.tubeWarmthOn)
+            putExtra("VIRT", (M11AtmosService.customWidth / 10).coerceIn(0, 100))
+            putExtra("BASS", (M11AtmosService.customBass / 10).coerceIn(0, 100))
+            putExtra("BALANCE", M11AtmosService.balanceProgress)
         }
         ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun startCinemaDsp() {
+        sliderHandler.removeCallbacks(sliderRunnable)
+        sendServiceIntent(M11AtmosService.ACTION_UPDATE)
         statusView.postDelayed({
             statusView.text = "Status: ${M11AtmosService.statusMessage}"
         }, 250)
