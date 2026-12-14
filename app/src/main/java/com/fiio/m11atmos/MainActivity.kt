@@ -5,7 +5,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -34,12 +36,30 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
 
-        // Example SeekBar setup:
-        // findViewById<SeekBar>(R.id.seekVirt)?.setOnSeekBarChangeListener(...)
-        // findViewById<SeekBar>(R.id.seekBass)?.setOnSeekBarChangeListener(...)
-        // findViewById<SeekBar>(R.id.seekBalance)?.setOnSeekBarChangeListener(...)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 64, 48, 48)
+        }
+
+        fun addSliderRow(labelText: String, initial: Int, onChange: (Int) -> Unit) {
+            val label = TextView(this).apply { text = "$labelText: $initial" }
+            val seekBar = SeekBar(this).apply {
+                max = 100
+                progress = initial
+            }
+            bindSlider(seekBar) { value ->
+                label.text = "$labelText: $value"
+                onChange(value)
+            }
+            root.addView(label)
+            root.addView(seekBar)
+        }
+
+        addSliderRow("Virtualizer", 65, ::onVirtSliderMoved)
+        addSliderRow("Bass Slam", 50, ::onBassSliderMoved)
+        addSliderRow("Left/Right Balance", 50, ::onBalanceSliderMoved)
+        setContentView(root)
     }
 
     private fun bindSlider(seekBar: SeekBar?, onSliderChanged: (Int) -> Unit) {
